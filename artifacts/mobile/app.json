@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "UNPLUG",
+    "slug": "mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "unplug",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#090a08",
+      "image": "./assets/images/icon.png",
+      "imageWidth": 170
+    },
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#090a08"
+      }
+    },
+    "web": {
+      "favicon": "./assets/images/icon.png",
+      "output": "static"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}
