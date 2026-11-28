@@ -28,10 +28,17 @@ export default function TrackScreen() {
   const [category, setCategory] = useState<string>(USAGE_CATEGORIES[0]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const selectedEntries = data.entries
-    .filter((entry) => entry.date === selectedDate)
-    .sort((first, second) => second.createdAt - first.createdAt);
-  const selectedTotal = selectedEntries.reduce((sum, entry) => sum + entry.minutes, 0);
+  const selectedEntries = useMemo(
+    () =>
+      data.entries
+        .filter((entry) => entry.date === selectedDate)
+        .sort((first, second) => second.createdAt - first.createdAt),
+    [data.entries, selectedDate],
+  );
+  const selectedTotal = useMemo(
+    () => selectedEntries.reduce((sum, entry) => sum + entry.minutes, 0),
+    [selectedEntries],
+  );
 
   function beginEdit(entry: (typeof data.entries)[number]) {
     setEditingId(entry.id);

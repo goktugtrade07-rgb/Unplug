@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { AppButton, BodyText, Chip, Panel, ProgressRing, Screen, SectionTitle } from '@/components/Primitives';
@@ -30,9 +30,11 @@ export default function FocusScreen() {
       : timer.mode === 'shortBreak'
         ? 'SHORT BREAK'
         : 'LONG BREAK';
-  const todaysSessions = data.focusSessions
-    .filter((session) => session.date === dateKey())
-    .slice(0, 5);
+  const todayKey = dateKey();
+  const todaysSessions = useMemo(
+    () => data.focusSessions.filter((session) => session.date === todayKey).slice(0, 5),
+    [data.focusSessions, todayKey],
+  );
 
   return (
     <Screen title="Focus mode" eyebrow="FOCUS / ONE THING">

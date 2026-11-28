@@ -13,8 +13,10 @@ import colors from '@/constants/colors';
  * key, this hook will automatically switch palettes based on the
  * device's appearance setting.
  */
+const lightTokens = { ...colors.light, radius: colors.radius };
+const darkTokens = { ...colors.dark, radius: colors.radius };
+
 export function useColors() {
   const scheme = useColorScheme();
-  const palette = scheme === 'dark' ? colors.dark : colors.light;
-  return { ...palette, radius: colors.radius };
+  return scheme === 'dark' ? darkTokens : lightTokens;
 }

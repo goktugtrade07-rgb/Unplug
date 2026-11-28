@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -32,10 +32,16 @@ export default function HomeScreen() {
   const goal = data.profile?.goalMinutes ?? 180;
   const percent = goal > 0 ? Math.min(1, todayMinutes / goal) : 0;
   const difference = todayMinutes - yesterdayMinutes;
-  const insight = dailyInsight(data, todayMinutes, now);
-  const maxMinutes = Math.max(1, ...weeklyData.map((day) => day.minutes));
+  const insight = useMemo(
+    () => dailyInsight(data, todayMinutes, now),
+    [data, todayMinutes, now],
+  );
+  const maxMinutes = useMemo(
+    () => Math.max(1, ...weeklyData.map((day) => day.minutes)),
+    [weeklyData],
+  );
   const detoxWeek = data.profile ? currentPlanWeek(data.profile.createdAt, now) : 1;
-  const detoxTasks = planTasks(detoxWeek);
+  const detoxTasks = useMemo(() => planTasks(detoxWeek), [detoxWeek]);
   const detoxDone = (data.completedTasks[dateKey(new Date(now))] ?? []).filter(
     (taskId) => detoxTasks.some((task) => task.id === taskId),
   ).length;

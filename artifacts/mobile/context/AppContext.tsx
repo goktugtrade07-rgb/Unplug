@@ -11,7 +11,7 @@ import React, {
   useState,
 } from 'react';
 import { Platform } from 'react-native';
-import { coachReply, thresholdMessage } from '@/lib/coach';
+import { thresholdMessage } from '@/lib/coach';
 import { dateKey, lastSevenDays } from '@/lib/dates';
 import type {
   AppData,
@@ -83,6 +83,7 @@ interface AppContextValue {
   completeTask: (taskId: string) => void;
   isTaskComplete: (taskId: string) => boolean;
   sendCoachMessage: (message: string) => void;
+  coachLoading: boolean;
   clearToast: () => void;
   updateNotificationSettings: (patch: Partial<NotificationSettings>) => void;
   requestNotifications: () => Promise<string>;
@@ -122,6 +123,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [nativeNotificationsAllowed, setNativeNotificationsAllowed] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [toast, setToast] = useState<CoachNotification | null>(null);
+  const [coachLoading, setCoachLoading] = useState(false);
   const handledTimerEnd = useRef<number | null>(null);
 
   useEffect(() => {
@@ -155,9 +157,12 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!ready) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {
-      setStorageError('Changes could not be saved on this device.');
-    });
+    const timer = setTimeout(() => {
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {
+        setStorageError('Changes could not be saved on this device.');
+      });
+    }, 200);
+    return () => clearTimeout(timer);
   }, [data, ready]);
 
   useEffect(() => {
@@ -183,40 +188,83 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000);
+    // Tick every second only when a timer or tracking session is active.
+    // Otherwise tick every 60 seconds to reduce unnecessary re-renders.
+    const needsFastTick = data.timer.endAt !== null || data.tracking !== null;
+    const interval = setInterval(
+      () => setNow(Date.now()),
+      needsFastTick ? 1000 : 60_000,
+    );
     return () => clearInterval(interval);
-  }, []);
+  }, [data.timer.endAt, data.tracking]);
 
   const todayKey = dateKey(new Date(now));
-  const yesterdayKey = new Date(now - 86_400_000);
-  const yesterdayDate = dateKey(yesterdayKey);
+  const yesterdayDate = useMemo(
+    () => dateKey(new Date(now - 86_400_000)),
+    // Recompute only when todayKey changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todayKey],
+  );
   const trackingSeconds = data.tracking
     ? Math.max(0, Math.floor((now - data.tracking.startedAt) / 1000))
     : 0;
-  const todayMinutes =
-    sumForDate(data.entries, todayKey) + Math.floor(trackingSeconds / 60);
-  const yesterdayMinutes = sumForDate(data.entries, yesterdayDate);
-  const weekKeys = lastSevenDays(now);
-  const weeklyData = weekKeys.map((date) => ({
-    date,
-    minutes:
-      sumForDate(data.entries, date) +
-      (date === todayKey ? Math.floor(trackingSeconds / 60) : 0),
-  }));
-  const loggedDays = weeklyData.filter(
-    (day) =>
-      day.minutes > 0 ||
-      data.entries.some((entry) => entry.date === day.date),
+  const trackingMinutes = Math.floor(trackingSeconds / 60);
+
+  const todayEntriesMinutes = useMemo(
+    () => sumForDate(data.entries, todayKey),
+    [data.entries, todayKey],
   );
-  const weeklyAverageMinutes = loggedDays.length
-    ? Math.round(
-        loggedDays.reduce((sum, day) => sum + day.minutes, 0) /
-          loggedDays.length,
-      )
-    : null;
-  const sessionsToday = data.focusSessions.filter(
-    (session) => session.date === todayKey,
-  ).length;
+  const todayMinutes = todayEntriesMinutes + trackingMinutes;
+
+  const yesterdayMinutes = useMemo(
+    () => sumForDate(data.entries, yesterdayDate),
+    [data.entries, yesterdayDate],
+  );
+
+  const weekKeys = useMemo(
+    () => lastSevenDays(now),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todayKey],
+  );
+
+  const weeklyBaseData = useMemo(
+    () =>
+      weekKeys.map((date) => ({
+        date,
+        minutes: sumForDate(data.entries, date),
+        hasEntry: data.entries.some((entry) => entry.date === date),
+      })),
+    [data.entries, weekKeys],
+  );
+
+  const weeklyData = useMemo(
+    () =>
+      weeklyBaseData.map((day) => ({
+        date: day.date,
+        minutes:
+          day.minutes + (day.date === todayKey ? trackingMinutes : 0),
+      })),
+    [weeklyBaseData, todayKey, trackingMinutes],
+  );
+
+  const weeklyAverageMinutes = useMemo(() => {
+    const loggedDays = weeklyData.filter(
+      (day, idx) => day.minutes > 0 || weeklyBaseData[idx]?.hasEntry,
+    );
+    return loggedDays.length
+      ? Math.round(
+          loggedDays.reduce((sum, day) => sum + day.minutes, 0) /
+            loggedDays.length,
+        )
+      : null;
+  }, [weeklyData, weeklyBaseData]);
+
+  const sessionsToday = useMemo(
+    () =>
+      data.focusSessions.filter((session) => session.date === todayKey).length,
+    [data.focusSessions, todayKey],
+  );
+
   const timeSavedMinutes = data.profile
     ? Math.max(0, data.profile.typicalMinutes - todayMinutes)
     : 0;
@@ -477,10 +525,27 @@ export function AppProvider({ children }: PropsWithChildren) {
     [data.completedTasks],
   );
 
+  const coachSnapshotRef = useRef({
+    messages: data.messages,
+    profile: data.profile,
+    todayMinutes,
+    weeklyAverageMinutes,
+    sessionsToday,
+    timeSavedMinutes,
+  });
+  coachSnapshotRef.current = {
+    messages: data.messages,
+    profile: data.profile,
+    todayMinutes,
+    weeklyAverageMinutes,
+    sessionsToday,
+    timeSavedMinutes,
+  };
+
   const sendCoachMessage = useCallback(
     (message: string) => {
       const trimmed = message.trim();
-      if (!trimmed) return;
+      if (!trimmed || coachLoading) return;
       const createdAt = Date.now();
       const userMessage = {
         id: makeId('you', createdAt),
@@ -488,19 +553,81 @@ export function AppProvider({ children }: PropsWithChildren) {
         text: trimmed,
         createdAt,
       };
-      const response = coachReply(trimmed, data, todayMinutes);
-      const coachMessage = {
-        id: makeId('coach', createdAt + 1),
-        role: 'coach' as const,
-        text: response,
-        createdAt: createdAt + 1,
-      };
       setData((current) => ({
         ...current,
-        messages: [...current.messages, userMessage, coachMessage].slice(-80),
+        messages: [...current.messages, userMessage].slice(-80),
       }));
+      setCoachLoading(true);
+
+      const snap = coachSnapshotRef.current;
+
+      // Build conversation history for context
+      const history = snap.messages.slice(-20).map((m) => ({
+        role: (m.role === 'you' ? 'user' : 'assistant') as 'user' | 'assistant',
+        content: m.text,
+      }));
+
+      const context = snap.profile
+        ? {
+            todayMinutes: snap.todayMinutes,
+            goalMinutes: snap.profile.goalMinutes,
+            typicalMinutes: snap.profile.typicalMinutes,
+            weeklyAverage: snap.weeklyAverageMinutes,
+            sessionsToday: snap.sessionsToday,
+            focusGoal: snap.profile.focusGoal,
+            timeSaved: snap.timeSavedMinutes,
+            distractions: snap.profile.distractions,
+            alternatives: snap.profile.alternatives,
+            motivation: snap.profile.motivation,
+          }
+        : undefined;
+
+      const apiBase =
+        process.env.EXPO_PUBLIC_API_URL ||
+        (Platform.OS === 'web'
+          ? (typeof window !== 'undefined' && window.location.origin) || ''
+          : process.env.EXPO_PUBLIC_DOMAIN
+            ? `https://${process.env.EXPO_PUBLIC_DOMAIN}`
+            : 'http://localhost:3000');
+
+      fetch(`${apiBase}/api/coach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: trimmed, context, history }),
+      })
+        .then((res) => {
+          if (!res.ok) return res.json().then((e: { error?: string }) => { throw new Error(e.error || 'Request failed'); });
+          return res.json() as Promise<{ reply: string }>;
+        })
+        .then((result) => {
+          const replyAt = Date.now();
+          const coachMsg = {
+            id: makeId('coach', replyAt),
+            role: 'coach' as const,
+            text: result.reply,
+            createdAt: replyAt,
+          };
+          setData((current) => ({
+            ...current,
+            messages: [...current.messages, coachMsg].slice(-80),
+          }));
+        })
+        .catch((err: Error) => {
+          const errorAt = Date.now();
+          const errorMsg = {
+            id: makeId('coach', errorAt),
+            role: 'coach' as const,
+            text: err.message || 'Something went wrong. Please try again.',
+            createdAt: errorAt,
+          };
+          setData((current) => ({
+            ...current,
+            messages: [...current.messages, errorMsg].slice(-80),
+          }));
+        })
+        .finally(() => setCoachLoading(false));
     },
-    [data, todayMinutes],
+    [coachLoading],
   );
 
   const updateNotificationSettings = useCallback(
@@ -642,6 +769,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       completeTask,
       isTaskComplete,
       sendCoachMessage,
+      coachLoading,
       clearToast,
       updateNotificationSettings,
       requestNotifications,
@@ -654,6 +782,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     [
       addUsage,
       clearToast,
+      coachLoading,
       completeOnboarding,
       completeTask,
       data,

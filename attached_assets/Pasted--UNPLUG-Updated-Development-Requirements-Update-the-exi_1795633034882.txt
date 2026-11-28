@@ -1,0 +1,140 @@
+# UNPLUG — Updated Development Requirements
+
+Update the existing UNPLUG mobile application with the following changes.
+
+IMPORTANT: Do not rebuild the project from scratch if a working project already exists. Integrate these requirements into the existing architecture.
+
+## 1. REMOVE AI FEATURES FOR NOW
+
+Completely disable and remove the AI Life Coach from the current version.
+
+- No AI chat.
+- No paid API.
+- No API keys.
+- No external AI services.
+- No AI-related subscription requirements.
+
+Keep the architecture modular so an AI assistant can be added in a future version without rewriting the application.
+
+## 2. UNIVERSAL MOBILE COMPATIBILITY
+
+The application must be designed for different smartphone sizes and aspect ratios.
+
+Support:
+- Small Android phones.
+- Large Android phones.
+- Different screen densities.
+- Modern iPhones.
+- Tablets where practical.
+
+Requirements:
+- Use responsive layouts.
+- Use SafeAreaView or the current Expo safe-area solution.
+- Handle notches, camera cutouts, and navigation bars.
+- Avoid fixed dimensions that break on different devices.
+- Use scalable spacing and typography.
+- Ensure buttons are easy to touch.
+- Prevent content from being cut off.
+- Support portrait orientation.
+- Make the application feel immersive and full-screen while respecting system safe areas.
+
+Use native mobile UI, not a website layout.
+
+## 3. DARK AND LIGHT THEMES
+
+Implement a complete theme system.
+
+Dark theme:
+- Background: #090909.
+- Cards: #151515.
+- Primary accent: #B6FF4A.
+- Main text: #FFFFFF.
+- Secondary text: #A0A0A0.
+
+Light theme:
+- Background: #F7F8F5.
+- Cards: #FFFFFF.
+- Primary accent: #78B82A.
+- Main text: #171717.
+- Secondary text: #707070.
+
+Add three appearance options:
+1. Dark.
+2. Light.
+3. System default.
+
+The theme must update every screen and component instantly.
+
+Save the user's theme preference using AsyncStorage.
+
+Ensure good contrast and accessibility in both themes.
+
+## 4. COMPLETE BADGE AND ACHIEVEMENT SYSTEM
+
+Create an attractive achievement system.
+
+Badges should include:
+
+- First Step: Complete your first day.
+- Three Day Streak: Use UNPLUG for three consecutive days.
+- One Week Strong: Maintain a seven-day streak.
+- Focus Beginner: Complete your first focus session.
+- Focus Master: Complete 10 focus sessions.
+- Time Saver: Save one hour compared to your baseline.
+- Screen Time Hero: Reduce screen time by 20%.
+- Digital Minimalist: Reach your daily screen-time goal seven times.
+- Consistency Champion: Maintain a 30-day streak.
+- Detox Starter: Complete your first detox challenge.
+
+Each badge must have:
+- Unique visual design.
+- Name.
+- Description.
+- Unlock condition.
+- Locked and unlocked states.
+- Unlock animation.
+- Unlock date.
+
+Badges must be unlocked automatically when their real conditions are met.
+
+Do not award fake achievements.
+
+Create a dedicated Achievements page with:
+- Total unlocked badges.
+- Total available badges.
+- Achievement progress.
+- Locked badge collection.
+- Unlocked badge collection.
+
+Save achievement data locally.
+
+## 5. NAVIGATION
+
+Use a clean native bottom navigation bar.
+
+Pages:
+- Home.
+- Focus.
+- Detox.
+- Achievements.
+- Settings.
+
+Use appropriate minimalist icons.
+
+## 6. FINAL REQUIREMENTS
+
+Keep all existing working functionality.
+
+Remove AI features completely for this version.
+
+Test dark and light themes on every page.
+
+Test the interface on different screen dimensions.
+
+Test achievement unlock conditions.
+
+Test persistence after restarting the application.
+
+The final application must feel like a polished, premium, complete mobile product.
+
+Do not leave placeholder screens or non-functional buttons.

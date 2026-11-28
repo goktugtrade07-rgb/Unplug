@@ -1,0 +1,244 @@
+# UNPLUG — Complete Advanced App Development
+
+Act as a senior full-stack developer, UI/UX designer, product designer, and software architect.
+
+Build a complete, polished, fully functional application called **UNPLUG**.
+
+Do not create just a landing page or a visual prototype. Build the actual working application with all the features described below.
+
+The goal of UNPLUG is to help people reduce unnecessary smartphone usage, become more productive, build healthier habits, and take back control of their time.
+
+**IMPORTANT PROJECT CONSTRAINTS**
+- The entire project must be buildable and usable with a zero-dollar budget.
+- Do not use paid APIs, paid services, subscriptions, or services requiring a credit card.
+- Avoid features that require paid API keys.
+- Use localStorage for persistent user data initially.
+- Use React, TypeScript, and modern CSS.
+- Use Recharts for charts.
+- Make the application responsive for desktop, tablet, and mobile.
+- Use a modular and maintainable architecture.
+- All buttons, forms, navigation items, timers, and interactions must actually work.
+- Never create fake functionality or decorative buttons that do nothing.
+- If a feature has technical limitations in a browser, implement the best honest alternative.
+
+# 1. DESIGN AND BRAND IDENTITY
+
+App name: UNPLUG
+
+Tagline: Take Back Your Life.
+
+Design philosophy:
+Minimalist, premium, modern, calm, and motivating.
+
+Visual identity:
+- Background: Deep black and dark anthracite (#090909, #111111).
+- Primary accent: Neon green (#B6FF4A).
+- Secondary text: Soft white and gray.
+- Cards: Dark gray with subtle borders.
+- Rounded corners.
+- Smooth transitions.
+- Minimal animations.
+- Clean typography.
+- Beautiful spacing and visual hierarchy.
+
+Avoid:
+- Excessive gradients.
+- Too many colors.
+- Cluttered dashboards.
+- Childish gamification.
+- Unnecessary animations.
+- Generic AI dashboard templates.
+
+The app should feel like a premium digital wellness product.
+
+# 2. MAIN DASHBOARD
+
+Create a beautiful dashboard containing:
+
+- Today's phone usage.
+- Daily screen-time goal.
+- Remaining daily time.
+- Weekly average.
+- Comparison with yesterday.
+- Number of focus sessions completed.
+- Time saved.
+- Current detox progress.
+- Daily motivational message.
+
+Include a large circular or visually impressive progress indicator.
+
+Add a weekly screen-time chart.
+
+The dashboard should immediately communicate how much time the user has spent on their phone and how much time they can take back.
+
+# 3. SMART SCREEN-TIME TRACKER
+
+Create a functional screen-time tracking system.
+
+Important:
+A normal web application cannot directly read all usage data from other mobile applications. Do not pretend that automatic operating-system-level tracking exists.
+
+Implement:
+- Manual daily usage entry.
+- A live usage/session timer.
+- Ability to add usage in minutes or hours.
+- Ability to edit and delete entries.
+- Daily and weekly usage history.
+- Daily usage goals.
+- Usage categories.
+- Automatic calculation of total daily usage.
+
+Make the tracking interface extremely simple.
+
+# 4. INTELLIGENT NOTIFICATION SYSTEM — VERY IMPORTANT
+
+This is one of the most important features of UNPLUG.
+
+Create a smart notification system that encourages users to reconsider how they spend their time.
+
+Notifications must not be limited to only 1-hour or 2-hour intervals.
+
+They should work with different durations, including:
+- 5 minutes.
+- 10 minutes.
+- 15 minutes.
+- 20 minutes.
+- 30 minutes.
+- 45 minutes.
+- 60 minutes.
+- 90 minutes.
+- 120 minutes.
+- 150 minutes.
+- 180 minutes.
+- 240 minutes.
+- And other configurable durations.
+
+Create dynamic notification messages based on accumulated usage.
+
+Examples:
+
+After 15 minutes:
+"You've spent 15 minutes on your phone. You could have taken a short walk or read a few pages of a book."
+
+After 30 minutes:
+"30 minutes have passed. That's enough time for a short workout or a refreshing break."
+
+After 45 minutes:
+"You've spent 45 minutes scrolling. You could have practiced a new skill or completed a short basketball workout."
+
+After 1 hour:
+"One hour on your phone. Imagine what you could accomplish in 60 minutes without distractions."
+
+After 2 hours:
+"You've spent 2 hours on your phone today. In that time, you could have completed a workout, learned something new, or enjoyed time outside."
+
+After 3 hours:
+"3 hours! That's a significant part of your day. Take a break and do something meaningful for yourself."
+
+After 4 hours:
+"4 hours on your phone today. What if you invested those 4 hours in yourself instead?"
+
+Generate varied, contextual, non-repetitive messages.
+
+The suggestions should include:
+- Sports.
+- Reading.
+- Learning a language.
+- Studying.
+- Walking.
+- Spending time with friends.
+- Creative hobbies.
+- Learning programming.
+- Resting.
+- Personal development.
+
+IMPORTANT NOTIFICATION BEHAVIOR:
+
+1. Track accumulated usage.
+2. Detect when a new notification threshold is reached.
+3. Send an appropriate notification.
+4. Never send the same threshold notification repeatedly.
+5. Allow users to customize notification frequency.
+6. Include quiet hours.
+7. Include a setting to disable notifications.
+8. Include a notification permission request.
+9. Support browser notifications when permission is granted.
+10. Provide in-app notifications as a fallback.
+
+Do not spam users with notifications.
+
+Allow users to choose between gentle, balanced, and strict notification styles.
+
+Notifications should feel like a personal coach, not an annoying alarm.
+
+Implement browser notification support using available web APIs. Where background delivery is not technically supported, clearly explain the limitation and use in-app notifications while the application is active. Prepare PWA/service-worker support for compatible push functionality without requiring paid infrastructure.
+
+# 5. AI LIFE COACH
+
+Create an AI Life Coach section.
+
+The coach should analyze:
+- Daily phone usage.
+- Weekly usage patterns.
+- User's goals.
+- Usage triggers.
+- Focus session history.
+- Detox progress.
+
+It should provide:
+- Personalized advice.
+- Daily challenges.
+- Motivational messages.
+- Suggestions for reducing screen time.
+- Weekly improvement recommendations.
+
+Users should be able to interact with the coach through a chat interface.
+
+Because the project must be completely free, implement a useful local rule-based coaching engine as the default. Do not require paid AI APIs.
+
+Make the architecture ready for an optional AI provider in the future.
+
+# 6. SMART FOCUS MODE
+
+Build a functional focus timer.
+
+Features:
+- 25-minute Pomodoro sessions.
+- Customizable session duration.
+- 5-minute short breaks.
+- 15-minute long breaks.
+- Start, pause, resume, and reset.
+- Daily focus goals.
+- Completed session history.
+- Focus statistics.
+
+Create a distraction-free interface with a large timer.
+
+Celebrate completed focus sessions with subtle animations.
+
+# 7. DIGITAL DETOX PLAN
+
+Create a personalized digital detox system.
+
+During onboarding, ask:
+- How much time do you usually spend on your phone?
+- What is your desired daily screen-time limit?
+- What are your main distractions?
+- What would you rather spend your time doing?
+- What is your main motivation?
+
+Generate a progressive detox plan.
+
+Example:
+
+Week 1: Reduce unnecessary phone usage by 15 minutes daily.
+
+Week 2: Introduce two distraction-free periods.
+
+Week 3: Complete daily focus sessions.
+
+Week 4: Build a sustainable digital wellness routine.
+
+Users should be able to:
+- View daily detox tasks.
+- Complete tasks
