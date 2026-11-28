@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { AppButton, BodyText, Chip, Panel, ProgressRing, Screen, SectionTitle } from '@/components/Primitives';
-import { useApp } from '@/context/AppContext';
+import { AppButton, BodyText, Chip, Field, Panel, ProgressRing, Screen, SectionTitle } from '@/components/Primitives';
+import { useApp, useTimer } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { dateKey, formatClock, formatDuration } from '@/lib/dates';
 
@@ -13,13 +13,14 @@ export default function FocusScreen() {
   const {
     data,
     sessionsToday,
-    timerSecondsLeft,
     startTimer,
     pauseTimer,
     resetTimer,
     setFocusDuration,
+    setFocusDurationSeconds,
     setBreakMode,
   } = useApp();
+  const { timerSecondsLeft } = useTimer();
   const timer = data.timer;
   const progress = timer.durationSeconds
     ? (timer.durationSeconds - timerSecondsLeft) / timer.durationSeconds
@@ -35,6 +36,33 @@ export default function FocusScreen() {
     () => data.focusSessions.filter((session) => session.date === todayKey).slice(0, 5),
     [data.focusSessions, todayKey],
   );
+  const [customMinutes, setCustomMinutes] = useState('1');
+  const [customSeconds, setCustomSeconds] = useState('30');
+  const [showCustom, setShowCustom] = useState(false);
+  const [customError, setCustomError] = useState('');
+  const isCustom =
+    timer.mode === 'focus' && !focusLengths.includes(timer.durationSeconds / 60);
+
+  function applyCustomDuration() {
+    const minutes = Number(customMinutes);
+    const seconds = Number(customSeconds);
+    const total = minutes * 60 + seconds;
+    if (
+      !Number.isInteger(minutes) ||
+      !Number.isInteger(seconds) ||
+      minutes < 0 ||
+      minutes > 180 ||
+      seconds < 0 ||
+      seconds > 59 ||
+      total <= 0
+    ) {
+      setCustomError('Enter 0–180 minutes and 0–59 seconds (not both zero).');
+      return;
+    }
+    setFocusDurationSeconds(total);
+    setCustomError('');
+    setShowCustom(false);
+  }
 
   return (
     <Screen title="Focus mode" eyebrow="FOCUS / ONE THING">
@@ -98,7 +126,56 @@ export default function FocusScreen() {
               testID={`focus-duration-${minutes}`}
             />
           ))}
+          <Chip
+            label="Custom"
+            selected={isCustom}
+            onPress={() => setShowCustom((visible) => !visible)}
+            testID="focus-custom-toggle"
+          />
         </View>
+        {showCustom ? (
+          <View style={styles.customPanel}>
+            <View style={styles.customRow}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Minutes"
+                  value={customMinutes}
+                  onChangeText={(value) => {
+                    setCustomMinutes(value);
+                    setCustomError('');
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  testID="focus-custom-minutes"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Seconds"
+                  value={customSeconds}
+                  onChangeText={(value) => {
+                    setCustomSeconds(value);
+                    setCustomError('');
+                  }}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  testID="focus-custom-seconds"
+                />
+              </View>
+            </View>
+            {customError ? (
+              <Text style={[styles.customError, { color: colors.destructive }]}>
+                {customError}
+              </Text>
+            ) : null}
+            <AppButton
+              label="Set duration"
+              icon="check"
+              onPress={applyCustomDuration}
+              testID="focus-custom-apply"
+            />
+          </View>
+        ) : null}
         <Text style={[styles.choiceLabel, { color: colors.mutedForeground }]}>BREAK</Text>
         <View style={styles.chips}>
           <Chip
@@ -141,7 +218,10 @@ export default function FocusScreen() {
             >
               <Feather name="check" size={16} color={colors.primary} />
               <Text style={[styles.sessionText, { color: colors.foreground }]}>
-                {formatDuration(session.durationMinutes)} focus
+                {session.durationSeconds
+                  ? formatClock(session.durationSeconds)
+                  : formatDuration(session.durationMinutes)}{' '}
+                focus
               </Text>
               <Text style={[styles.sessionTime, { color: colors.mutedForeground }]}>
                 {new Date(session.completedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
@@ -169,6 +249,9 @@ const styles = StyleSheet.create({
   timerActions: { alignSelf: 'stretch', flexDirection: 'row', gap: 9 },
   note: { textAlign: 'center', fontFamily: 'Inter_400Regular', fontSize: 10, lineHeight: 16 },
   choicesPanel: { gap: 10 },
+  customPanel: { gap: 10, paddingTop: 2 },
+  customRow: { flexDirection: 'row', gap: 10 },
+  customError: { fontFamily: 'Inter_500Medium', fontSize: 11 },
   choiceLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 9, letterSpacing: 1.3 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   goalCard: { flexDirection: 'row', gap: 12, alignItems: 'center' },

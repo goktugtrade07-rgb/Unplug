@@ -12,6 +12,9 @@ expo-env.d.ts
 # Native
 ios/
 android/
+# Generated native project is ignored, but local Expo module sources are tracked
+!modules/unplug-usage-stats/android/
+!modules/unplug-usage-stats/android/**
 *.orig.*
 *.jks
 *.p8

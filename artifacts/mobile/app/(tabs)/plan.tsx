@@ -5,7 +5,7 @@ import { BodyText, Panel, ProgressRing, Screen, SectionTitle } from '@/component
 import { useApp } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { currentPlanWeek, planTasks } from '@/lib/coach';
-import { dateKey, formatDuration } from '@/lib/dates';
+import { formatDuration } from '@/lib/dates';
 
 const weekSummaries = [
   'Start with small, manageable changes.',
@@ -16,9 +16,11 @@ const weekSummaries = [
 
 export default function PlanScreen() {
   const colors = useColors();
-  const { data, now, sessionsToday, completeTask, isTaskComplete } = useApp();
+  const { data, todayKey, sessionsToday, completeTask, isTaskComplete } = useApp();
   const profile = data.profile;
-  const week = profile ? currentPlanWeek(profile.createdAt, now) : 1;
+  const week = profile
+    ? currentPlanWeek(profile.createdAt, Date.now())
+    : 1;
   const tasks = planTasks(week);
   const doneCount = tasks.filter((task) => isTaskComplete(task.id)).length;
   const progress = tasks.length ? doneCount / tasks.length : 0;
@@ -134,7 +136,7 @@ export default function PlanScreen() {
       <Text style={[styles.resetNote, { color: colors.mutedForeground }]}>
         Tasks reset each day. Your plan moves forward every seven days and stays on this device.
       </Text>
-      <Text style={[styles.dateText, { color: colors.mutedForeground }]}>{dateKey(new Date(now))}</Text>
+      <Text style={[styles.dateText, { color: colors.mutedForeground }]}>{todayKey}</Text>
     </Screen>
   );
 }

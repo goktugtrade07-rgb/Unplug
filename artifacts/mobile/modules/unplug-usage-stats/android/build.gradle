@@ -1,0 +1,17 @@
+apply plugin: 'com.android.library'
+
+group = 'com.unplug.usagestats'
+version = '1.0.0'
+
+android {
+    namespace 'com.unplug.usagestats'
+    compileSdkVersion rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+    }
+}
+
+dependencies {
+    implementation project(':expo-modules-core')
+}

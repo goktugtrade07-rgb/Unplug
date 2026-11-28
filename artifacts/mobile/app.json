@@ -16,6 +16,7 @@
       "supportsTablet": false
     },
     "android": {
+      "package": "com.unplug.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/icon.png",
         "backgroundColor": "#090a08"
@@ -25,10 +26,19 @@
       "favicon": "./assets/images/icon.png",
       "output": "static"
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      "./modules/unplug-usage-stats/plugin.cjs"
+    ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "7cc2f970-697d-4b7c-b687-714cdb59c3bc"
+      }
+    },
+    "owner": "goktug_123"
   }
 }

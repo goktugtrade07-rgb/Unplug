@@ -10,11 +10,19 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { readCoachReply } from '@/lib/coachApi';
 import { thresholdMessage } from '@/lib/coach';
-import { dateKey, lastSevenDays } from '@/lib/dates';
+import { dateKey, lastSevenDays, shiftDateKey } from '@/lib/dates';
+import {
+  checkUsageAccess,
+  fetchDayUsage,
+  isAutoUsageSupported,
+  openUsageAccessSettings,
+} from '@/lib/usageStats';
 import type {
   AppData,
+  AutoUsageDay,
   CoachNotification,
   FocusSession,
   NotificationSettings,
@@ -46,6 +54,8 @@ const initialData: AppData = {
     remainingSeconds: 25 * 60,
     endAt: null,
   },
+  autoUsageEnabled: false,
+  autoUsage: {},
 };
 
 interface WeekDay {
@@ -60,22 +70,32 @@ interface AppContextValue {
   notificationWarning: string | null;
   notificationPermission: string;
   permissionCanAskAgain: boolean | null;
-  now: number;
+  todayKey: string;
   todayMinutes: number;
   yesterdayMinutes: number;
   weeklyAverageMinutes: number | null;
   weeklyData: WeekDay[];
   timeSavedMinutes: number;
   sessionsToday: number;
-  trackingSeconds: number;
-  timerSecondsLeft: number;
+  usageSource: 'auto' | 'manual';
+  autoUsageSupported: boolean;
+  usageAccessGranted: boolean;
+  setAutoUsageEnabled: (enabled: boolean) => void;
+  refreshAutoUsage: () => Promise<void>;
+  refreshUsageAccess: () => Promise<boolean>;
+  openUsageAccessSettings: () => void;
   toast: CoachNotification | null;
   completeOnboarding: (profile: Profile) => void;
   updateProfile: (patch: Partial<Profile>) => void;
-  addUsage: (date: string, minutes: number, category: string) => void;
+  addUsage: (
+    date: string,
+    minutes: number,
+    category: string,
+    durationSeconds?: number,
+  ) => void;
   updateUsage: (
     id: string,
-    patch: Pick<UsageEntry, 'minutes' | 'category'>,
+    patch: Pick<UsageEntry, 'minutes' | 'category' | 'durationSeconds'>,
   ) => void;
   deleteUsage: (id: string) => void;
   startTracking: (category: string) => void;
@@ -91,6 +111,7 @@ interface AppContextValue {
   pauseTimer: () => void;
   resetTimer: () => void;
   setFocusDuration: (minutes: number) => void;
+  setFocusDurationSeconds: (totalSeconds: number) => void;
   setBreakMode: (mode: 'shortBreak' | 'longBreak') => void;
 }
 
@@ -103,14 +124,47 @@ const AppContext =
     null,
   ));
 
+interface TimerContextValue {
+  now: number;
+  timerSecondsLeft: number;
+  trackingSeconds: number;
+}
+
+const timerContextGlobal = globalThis as typeof globalThis & {
+  __UNPLUG_TIMER_CONTEXT__?: React.Context<TimerContextValue | null>;
+};
+const TimerContext =
+  timerContextGlobal.__UNPLUG_TIMER_CONTEXT__ ??
+  (timerContextGlobal.__UNPLUG_TIMER_CONTEXT__ =
+    createContext<TimerContextValue | null>(null));
+
 function sumForDate(entries: UsageEntry[], targetDate: string): number {
-  return entries
+  const totalSeconds = entries
     .filter((entry) => entry.date === targetDate)
-    .reduce((sum, entry) => sum + entry.minutes, 0);
+    .reduce(
+      (sum, entry) =>
+        sum + (entry.durationSeconds ?? entry.minutes * 60),
+      0,
+    );
+  return totalSeconds / 60;
 }
 
 function makeId(prefix: string, now: number): string {
   return `${prefix}-${now}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const THRESHOLD_RETENTION_DAYS = 30;
+
+function pruneSeenThresholds(
+  seen: Record<string, number[]>,
+  todayKey: string,
+): Record<string, number[]> {
+  const cutoff = shiftDateKey(todayKey, -(THRESHOLD_RETENTION_DAYS - 1));
+  const next: Record<string, number[]> = {};
+  for (const [key, values] of Object.entries(seen)) {
+    if (key >= cutoff) next[key] = values;
+  }
+  return next;
 }
 
 export function AppProvider({ children }: PropsWithChildren) {
@@ -125,6 +179,20 @@ export function AppProvider({ children }: PropsWithChildren) {
   const [toast, setToast] = useState<CoachNotification | null>(null);
   const [coachLoading, setCoachLoading] = useState(false);
   const handledTimerEnd = useRef<number | null>(null);
+  const coachRequestRef = useRef<AbortController | null>(null);
+  const coachRequestIdRef = useRef(0);
+  const [usageAccessGranted, setUsageAccessGranted] = useState(false);
+  const autoUsageSupported = useMemo(() => isAutoUsageSupported(), []);
+  const autoEnabledRef = useRef(data.autoUsageEnabled);
+  autoEnabledRef.current = data.autoUsageEnabled;
+  const usageGrantedRef = useRef(usageAccessGranted);
+  usageGrantedRef.current = usageAccessGranted;
+
+  useEffect(() => {
+    return () => {
+      coachRequestRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -198,7 +266,34 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => clearInterval(interval);
   }, [data.timer.endAt, data.tracking]);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setNow(Date.now());
+    });
+    return () => subscription.remove();
+  }, []);
+
   const todayKey = dateKey(new Date(now));
+  const nowDate = new Date(now);
+  const notificationMinute = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const quietHours = useMemo(() => {
+    const settings = data.notificationSettings;
+    const [startHour, startMinute] = settings.quietStart.split(':').map(Number);
+    const [endHour, endMinute] = settings.quietEnd.split(':').map(Number);
+    const isValidTime = (hour: number, minute: number) =>
+      Number.isInteger(hour) &&
+      Number.isInteger(minute) &&
+      hour >= 0 &&
+      hour <= 23 &&
+      minute >= 0 &&
+      minute <= 59;
+    return {
+      startValid: isValidTime(startHour, startMinute),
+      endValid: isValidTime(endHour, endMinute),
+      start: startHour * 60 + startMinute,
+      end: endHour * 60 + endMinute,
+    };
+  }, [data.notificationSettings.quietStart, data.notificationSettings.quietEnd]);
   const yesterdayDate = useMemo(
     () => dateKey(new Date(now - 86_400_000)),
     // Recompute only when todayKey changes
@@ -214,11 +309,17 @@ export function AppProvider({ children }: PropsWithChildren) {
     () => sumForDate(data.entries, todayKey),
     [data.entries, todayKey],
   );
-  const todayMinutes = todayEntriesMinutes + trackingMinutes;
+  const autoToday = data.autoUsage[todayKey];
+  const usageSource: 'auto' | 'manual' = autoToday ? 'auto' : 'manual';
+  const todayMinutes = autoToday
+    ? autoToday.totalMinutes
+    : todayEntriesMinutes + trackingMinutes;
 
   const yesterdayMinutes = useMemo(
-    () => sumForDate(data.entries, yesterdayDate),
-    [data.entries, yesterdayDate],
+    () =>
+      data.autoUsage[yesterdayDate]?.totalMinutes ??
+      sumForDate(data.entries, yesterdayDate),
+    [data.entries, data.autoUsage, yesterdayDate],
   );
 
   const weekKeys = useMemo(
@@ -231,10 +332,13 @@ export function AppProvider({ children }: PropsWithChildren) {
     () =>
       weekKeys.map((date) => ({
         date,
-        minutes: sumForDate(data.entries, date),
-        hasEntry: data.entries.some((entry) => entry.date === date),
+        minutes:
+          data.autoUsage[date]?.totalMinutes ?? sumForDate(data.entries, date),
+        hasEntry:
+          Boolean(data.autoUsage[date]) ||
+          data.entries.some((entry) => entry.date === date),
       })),
-    [data.entries, weekKeys],
+    [data.entries, data.autoUsage, weekKeys],
   );
 
   const weeklyData = useMemo(
@@ -242,9 +346,12 @@ export function AppProvider({ children }: PropsWithChildren) {
       weeklyBaseData.map((day) => ({
         date: day.date,
         minutes:
-          day.minutes + (day.date === todayKey ? trackingMinutes : 0),
+          day.minutes +
+          (day.date === todayKey && !data.autoUsage[todayKey]
+            ? trackingMinutes
+            : 0),
       })),
-    [weeklyBaseData, todayKey, trackingMinutes],
+    [weeklyBaseData, todayKey, trackingMinutes, data.autoUsage],
   );
 
   const weeklyAverageMinutes = useMemo(() => {
@@ -271,6 +378,10 @@ export function AppProvider({ children }: PropsWithChildren) {
   const timerSecondsLeft = data.timer.endAt
     ? Math.max(0, Math.ceil((data.timer.endAt - now) / 1000))
     : data.timer.remainingSeconds;
+  const timerValue = useMemo<TimerContextValue>(
+    () => ({ now, timerSecondsLeft, trackingSeconds }),
+    [now, timerSecondsLeft, trackingSeconds],
+  );
 
   useEffect(() => {
     if (!ready || !data.profile || !data.notificationSettings.enabled) return;
@@ -281,38 +392,19 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (seen.includes(threshold)) return;
 
     const settings = data.notificationSettings;
-    const currentDate = new Date(now);
-    const [startHour, startMinute] = settings.quietStart.split(':').map(Number);
-    const [endHour, endMinute] = settings.quietEnd.split(':').map(Number);
-    const startValid =
-      Number.isInteger(startHour) &&
-      Number.isInteger(startMinute) &&
-      startHour >= 0 &&
-      startHour <= 23 &&
-      startMinute >= 0 &&
-      startMinute <= 59;
-    const endValid =
-      Number.isInteger(endHour) &&
-      Number.isInteger(endMinute) &&
-      endHour >= 0 &&
-      endHour <= 23 &&
-      endMinute >= 0 &&
-      endMinute <= 59;
-    const currentMinutes = currentDate.getHours() * 60 + currentDate.getMinutes();
-    const start = startHour * 60 + startMinute;
-    const end = endHour * 60 + endMinute;
+    const { startValid, endValid, start, end } = quietHours;
     const quiet =
       startValid &&
       endValid &&
       start !== end &&
       (start < end
-        ? currentMinutes >= start && currentMinutes < end
-        : currentMinutes >= start || currentMinutes < end);
+        ? notificationMinute >= start && notificationMinute < end
+        : notificationMinute >= start || notificationMinute < end);
     if (quiet) {
       setData((current) => ({
         ...current,
         seenThresholds: {
-          ...current.seenThresholds,
+          ...pruneSeenThresholds(current.seenThresholds, todayKey),
           [todayKey]: [...(current.seenThresholds[todayKey] ?? []), threshold],
         },
       }));
@@ -324,18 +416,19 @@ export function AppProvider({ children }: PropsWithChildren) {
       settings.tone,
       data.profile.alternatives,
     );
+    const notifiedAt = Date.now();
     const notification: CoachNotification = {
-      id: makeId('nudge', now),
+      id: makeId('nudge', notifiedAt),
       threshold,
       message,
-      createdAt: now,
+      createdAt: notifiedAt,
       date: todayKey,
     };
     setData((current) => ({
       ...current,
       notifications: [notification, ...current.notifications].slice(0, 40),
       seenThresholds: {
-        ...current.seenThresholds,
+        ...pruneSeenThresholds(current.seenThresholds, todayKey),
         [todayKey]: [...(current.seenThresholds[todayKey] ?? []), threshold],
       },
     }));
@@ -369,7 +462,8 @@ export function AppProvider({ children }: PropsWithChildren) {
     data.profile,
     data.seenThresholds,
     nativeNotificationsAllowed,
-    now,
+    notificationMinute,
+    quietHours,
     ready,
     todayKey,
     todayMinutes,
@@ -384,7 +478,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       const session: FocusSession = {
         id: makeId('focus', now),
         date: todayKey,
-        durationMinutes: Math.round(data.timer.durationSeconds / 60),
+        durationMinutes: Math.floor(data.timer.durationSeconds / 60),
+        durationSeconds: data.timer.durationSeconds,
         completedAt: now,
       };
       setData((current) => ({
@@ -437,7 +532,12 @@ export function AppProvider({ children }: PropsWithChildren) {
   }, []);
 
   const addUsage = useCallback(
-    (date: string, minutes: number, category: string) => {
+    (
+      date: string,
+      minutes: number,
+      category: string,
+      durationSeconds?: number,
+    ) => {
       const createdAt = Date.now();
       const entry: UsageEntry = {
         id: makeId('usage', createdAt),
@@ -445,6 +545,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         minutes,
         category,
         createdAt,
+        durationSeconds,
       };
       setData((current) => ({
         ...current,
@@ -455,7 +556,7 @@ export function AppProvider({ children }: PropsWithChildren) {
   );
 
   const updateUsage = useCallback(
-    (id: string, patch: Pick<UsageEntry, 'minutes' | 'category'>) => {
+    (id: string, patch: Pick<UsageEntry, 'minutes' | 'category' | 'durationSeconds'>) => {
       setData((current) => ({
         ...current,
         entries: current.entries.map((entry) =>
@@ -485,16 +586,17 @@ export function AppProvider({ children }: PropsWithChildren) {
     setData((current) => {
       if (!current.tracking) return current;
       const stoppedAt = Date.now();
-      const elapsedMinutes = Math.max(
+      const elapsedSeconds = Math.max(
         1,
-        Math.round((stoppedAt - current.tracking.startedAt) / 60_000),
+        Math.round((stoppedAt - current.tracking.startedAt) / 1000),
       );
       const entry: UsageEntry = {
         id: makeId('usage', stoppedAt),
         date: dateKey(new Date(current.tracking.startedAt)),
-        minutes: elapsedMinutes,
+        minutes: Math.floor(elapsedSeconds / 60),
         category: current.tracking.category,
         createdAt: stoppedAt,
+        durationSeconds: elapsedSeconds,
       };
       return {
         ...current,
@@ -559,6 +661,11 @@ export function AppProvider({ children }: PropsWithChildren) {
       }));
       setCoachLoading(true);
 
+      coachRequestRef.current?.abort();
+      const requestId = ++coachRequestIdRef.current;
+      const controller = new AbortController();
+      coachRequestRef.current = controller;
+
       const snap = coachSnapshotRef.current;
 
       // Build conversation history for context
@@ -594,17 +701,16 @@ export function AppProvider({ children }: PropsWithChildren) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: trimmed, context, history }),
+        signal: controller.signal,
       })
-        .then((res) => {
-          if (!res.ok) return res.json().then((e: { error?: string }) => { throw new Error(e.error || 'Request failed'); });
-          return res.json() as Promise<{ reply: string }>;
-        })
-        .then((result) => {
+        .then((res) => readCoachReply(res))
+        .then((reply) => {
+          if (requestId !== coachRequestIdRef.current || controller.signal.aborted) return;
           const replyAt = Date.now();
           const coachMsg = {
             id: makeId('coach', replyAt),
             role: 'coach' as const,
-            text: result.reply,
+            text: reply,
             createdAt: replyAt,
           };
           setData((current) => ({
@@ -613,11 +719,12 @@ export function AppProvider({ children }: PropsWithChildren) {
           }));
         })
         .catch((err: Error) => {
+          if (requestId !== coachRequestIdRef.current || controller.signal.aborted) return;
           const errorAt = Date.now();
           const errorMsg = {
             id: makeId('coach', errorAt),
             role: 'coach' as const,
-            text: err.message || 'Something went wrong. Please try again.',
+            text: err.message || 'AI koça ulaşılamadı. Lütfen tekrar deneyin.',
             createdAt: errorAt,
           };
           setData((current) => ({
@@ -625,7 +732,12 @@ export function AppProvider({ children }: PropsWithChildren) {
             messages: [...current.messages, errorMsg].slice(-80),
           }));
         })
-        .finally(() => setCoachLoading(false));
+        .finally(() => {
+          if (requestId === coachRequestIdRef.current && !controller.signal.aborted) {
+            setCoachLoading(false);
+            coachRequestRef.current = null;
+          }
+        });
     },
     [coachLoading],
   );
@@ -726,6 +838,21 @@ export function AppProvider({ children }: PropsWithChildren) {
     }));
   }, []);
 
+  const setFocusDurationSeconds = useCallback((totalSeconds: number) => {
+    if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return;
+    const durationSeconds = Math.max(1, Math.floor(totalSeconds));
+    setData((current) => ({
+      ...current,
+      focusDurationSeconds: durationSeconds,
+      timer: {
+        mode: 'focus',
+        durationSeconds,
+        remainingSeconds: durationSeconds,
+        endAt: null,
+      },
+    }));
+  }, []);
+
   const setBreakMode = useCallback((mode: 'shortBreak' | 'longBreak') => {
     const durationSeconds = mode === 'shortBreak' ? 5 * 60 : 15 * 60;
     setData((current) => ({
@@ -741,6 +868,79 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   const clearToast = useCallback(() => setToast(null), []);
 
+  const checkUsageAccessState = useCallback(async () => {
+    if (!autoUsageSupported) {
+      setUsageAccessGranted(false);
+      return false;
+    }
+    const granted = await checkUsageAccess();
+    setUsageAccessGranted(granted);
+    if (!granted) {
+      setData((current) =>
+        Object.keys(current.autoUsage).length
+          ? { ...current, autoUsage: {} }
+          : current,
+      );
+    }
+    return granted;
+  }, [autoUsageSupported]);
+
+  const refreshAutoUsage = useCallback(async () => {
+    if (!autoUsageSupported || !autoEnabledRef.current || !usageGrantedRef.current) return;
+    const dates = lastSevenDays(Date.now());
+    const next: Record<string, AutoUsageDay> = {};
+    await Promise.all(
+      dates.map(async (date) => {
+        const day = await fetchDayUsage(date);
+        if (day) next[date] = day;
+      }),
+    );
+    const stillGranted = await checkUsageAccess();
+    if (!stillGranted) {
+      setUsageAccessGranted(false);
+      setData((current) => ({ ...current, autoUsage: {} }));
+      return;
+    }
+    if (Object.keys(next).length === 0) return;
+    setData((current) => ({
+      ...current,
+      autoUsage: { ...current.autoUsage, ...next },
+    }));
+  }, [autoUsageSupported]);
+
+  const setAutoUsageEnabled = useCallback((enabled: boolean) => {
+    setData((current) => ({
+      ...current,
+      autoUsageEnabled: enabled,
+      autoUsage: enabled ? current.autoUsage : {},
+    }));
+  }, []);
+
+  const openUsageAccess = useCallback(() => openUsageAccessSettings(), []);
+
+  useEffect(() => {
+    void checkUsageAccessState();
+  }, [checkUsageAccessState]);
+
+  useEffect(() => {
+    if (!data.autoUsageEnabled || !usageAccessGranted) return;
+    void refreshAutoUsage();
+    const interval = setInterval(() => {
+      void refreshAutoUsage();
+    }, 5 * 60_000);
+    return () => clearInterval(interval);
+  }, [data.autoUsageEnabled, usageAccessGranted, refreshAutoUsage]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void checkUsageAccessState().then((granted) => {
+        if (granted && autoEnabledRef.current) void refreshAutoUsage();
+      });
+    });
+    return () => subscription.remove();
+  }, [checkUsageAccessState, refreshAutoUsage]);
+
   const value = useMemo<AppContextValue>(
     () => ({
       data,
@@ -749,15 +949,20 @@ export function AppProvider({ children }: PropsWithChildren) {
       notificationWarning,
       notificationPermission,
       permissionCanAskAgain,
-      now,
+      todayKey,
       todayMinutes,
       yesterdayMinutes,
       weeklyAverageMinutes,
       weeklyData,
       timeSavedMinutes,
       sessionsToday,
-      trackingSeconds,
-      timerSecondsLeft,
+      usageSource,
+      autoUsageSupported,
+      usageAccessGranted,
+      setAutoUsageEnabled,
+      refreshAutoUsage,
+      refreshUsageAccess: checkUsageAccessState,
+      openUsageAccessSettings: openUsageAccess,
       toast,
       completeOnboarding,
       updateProfile,
@@ -777,10 +982,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       pauseTimer,
       resetTimer,
       setFocusDuration,
+      setFocusDurationSeconds,
       setBreakMode,
     }),
     [
       addUsage,
+      autoUsageSupported,
+      checkUsageAccessState,
       clearToast,
       coachLoading,
       completeOnboarding,
@@ -788,27 +996,31 @@ export function AppProvider({ children }: PropsWithChildren) {
       data,
       deleteUsage,
       isTaskComplete,
-      now,
       notificationPermission,
       notificationWarning,
+      openUsageAccess,
       pauseTimer,
       permissionCanAskAgain,
       ready,
+      refreshAutoUsage,
       requestNotifications,
       resetTimer,
       sendCoachMessage,
+      setAutoUsageEnabled,
       sessionsToday,
       setBreakMode,
       setFocusDuration,
+      setFocusDurationSeconds,
       startTimer,
       startTracking,
       stopTracking,
       storageError,
       timeSavedMinutes,
-      timerSecondsLeft,
       toast,
+      todayKey,
+      usageAccessGranted,
+      usageSource,
       todayMinutes,
-      trackingSeconds,
       updateNotificationSettings,
       updateProfile,
       updateUsage,
@@ -818,11 +1030,21 @@ export function AppProvider({ children }: PropsWithChildren) {
     ],
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      <TimerContext.Provider value={timerValue}>{children}</TimerContext.Provider>
+    </AppContext.Provider>
+  );
 }
 
 export function useApp(): AppContextValue {
   const value = useContext(AppContext);
   if (!value) throw new Error('useApp must be used within AppProvider.');
+  return value;
+}
+
+export function useTimer(): TimerContextValue {
+  const value = useContext(TimerContext);
+  if (!value) throw new Error('useTimer must be used within AppProvider.');
   return value;
 }

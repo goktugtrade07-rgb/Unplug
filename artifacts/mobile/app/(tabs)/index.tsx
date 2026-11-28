@@ -11,38 +11,41 @@ import {
   Screen,
   SectionTitle,
 } from '@/components/Primitives';
-import { useApp } from '@/context/AppContext';
+import { useApp, useTimer } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
 import { currentPlanWeek, dailyInsight, planTasks } from '@/lib/coach';
-import { dateKey, dayLabel, formatDuration } from '@/lib/dates';
+import { dayLabel, formatDuration } from '@/lib/dates';
 
 export default function HomeScreen() {
   const colors = useColors();
   const {
     data,
-    now,
+    todayKey,
     todayMinutes,
     yesterdayMinutes,
     weeklyAverageMinutes,
     weeklyData,
     timeSavedMinutes,
     sessionsToday,
-    trackingSeconds,
+    usageSource,
   } = useApp();
+  const { trackingSeconds } = useTimer();
   const goal = data.profile?.goalMinutes ?? 180;
   const percent = goal > 0 ? Math.min(1, todayMinutes / goal) : 0;
   const difference = todayMinutes - yesterdayMinutes;
   const insight = useMemo(
-    () => dailyInsight(data, todayMinutes, now),
-    [data, todayMinutes, now],
+    () => dailyInsight(data, todayMinutes, todayKey),
+    [data, todayMinutes, todayKey],
   );
   const maxMinutes = useMemo(
     () => Math.max(1, ...weeklyData.map((day) => day.minutes)),
     [weeklyData],
   );
-  const detoxWeek = data.profile ? currentPlanWeek(data.profile.createdAt, now) : 1;
+  const detoxWeek = data.profile
+    ? currentPlanWeek(data.profile.createdAt, Date.now())
+    : 1;
   const detoxTasks = useMemo(() => planTasks(detoxWeek), [detoxWeek]);
-  const detoxDone = (data.completedTasks[dateKey(new Date(now))] ?? []).filter(
+  const detoxDone = (data.completedTasks[todayKey] ?? []).filter(
     (taskId) => detoxTasks.some((task) => task.id === taskId),
   ).length;
 
@@ -55,7 +58,11 @@ export default function HomeScreen() {
               SCREEN TIME TODAY
             </Text>
             <Text style={[styles.cardSub, { color: colors.foreground }]}>
-              {data.tracking ? 'A session is running' : 'Your time, in perspective'}
+              {data.tracking
+                ? 'A session is running'
+                : usageSource === 'auto'
+                  ? 'Automatic · Android'
+                  : 'Your time, in perspective'}
             </Text>
           </View>
           <Feather name="activity" size={19} color={colors.primary} />
@@ -151,7 +158,7 @@ export default function HomeScreen() {
         </View>
         <View style={styles.chart}>
           {weeklyData.map((day) => {
-            const isToday = day.date === dateKey(new Date(now));
+            const isToday = day.date === todayKey;
             const height = day.minutes
               ? Math.max(12, (day.minutes / maxMinutes) * 112)
               : 4;

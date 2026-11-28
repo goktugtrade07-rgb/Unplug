@@ -1,5 +1,5 @@
 import type { AppData } from '@/types/app';
-import { dateKey, formatDuration, lastSevenDays } from '@/lib/dates';
+import { dateKey, formatDuration, shiftDateKey } from '@/lib/dates';
 
 export function planTasks(week: number): { id: string; title: string }[] {
   const tasksByWeek: Record<number, string[]> = {
@@ -37,19 +37,25 @@ export function currentPlanWeek(createdAt: number, now = Date.now()): number {
 export function dailyInsight(
   data: AppData,
   todayMinutes: number,
-  now = Date.now(),
+  todayKey: string = dateKey(),
 ): string {
   const profile = data.profile;
   if (!profile) return 'A small change today can make more room for what matters.';
-  const days = new Set(lastSevenDays(now));
+  const days = new Set(
+    Array.from({ length: 7 }, (_, index) => shiftDateKey(todayKey, index - 6)),
+  );
   const weeklyEntries = data.entries.filter((entry) => days.has(entry.date));
   const loggedDates = new Set(weeklyEntries.map((entry) => entry.date));
-  const weeklyTotal = weeklyEntries.reduce((sum, entry) => sum + entry.minutes, 0);
+  const weeklyTotal =
+    weeklyEntries.reduce(
+      (sum, entry) => sum + (entry.durationSeconds ?? entry.minutes * 60),
+      0,
+    ) / 60;
   const weeklyAverage = loggedDates.size
     ? Math.round(weeklyTotal / loggedDates.size)
     : null;
   const sessionsToday = data.focusSessions.filter(
-    (session) => session.date === dateKey(new Date(now)),
+    (session) => session.date === todayKey,
   ).length;
 
   if (todayMinutes > profile.goalMinutes) {

@@ -24,13 +24,13 @@ const prompts = ['Help me focus', 'Why do I scroll?', 'How is my week?'];
 export default function CoachScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { data, now, todayMinutes, sendCoachMessage, coachLoading } = useApp();
+  const { data, todayKey, todayMinutes, sendCoachMessage, coachLoading } = useApp();
   const [draft, setDraft] = useState('');
   const [showValidation, setShowValidation] = useState(false);
   const messages = useMemo(() => [...data.messages].reverse(), [data.messages]);
   const insight = useMemo(
-    () => dailyInsight(data, todayMinutes, now),
-    [data, todayMinutes, now],
+    () => dailyInsight(data, todayMinutes, todayKey),
+    [data, todayMinutes, todayKey],
   );
   const renderMessage = useCallback(
     ({ item }: { item: CoachMessage }) => <MessageBubble message={item} />,
@@ -113,7 +113,7 @@ export default function CoachScreen() {
                   </Text>
                 </View>
               </View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View style={styles.emptyCoach}>
@@ -158,6 +158,8 @@ export default function CoachScreen() {
               returnKeyType="send"
               blurOnSubmit={false}
               maxLength={280}
+              multiline
+              numberOfLines={4}
               editable={!coachLoading}
               style={[styles.composerInput, { color: colors.foreground }]}
               accessibilityLabel="Message the life coach"
@@ -234,8 +236,8 @@ const styles = StyleSheet.create({
   bubbleText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 20 },
   composerWrap: { paddingHorizontal: 18, paddingTop: 10, gap: 7 },
   validation: { fontFamily: 'Inter_500Medium', fontSize: 11 },
-  composer: { borderWidth: 1, borderRadius: 19, padding: 6, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  composerInput: { flex: 1, minHeight: 42, maxHeight: 90, paddingHorizontal: 12, fontFamily: 'Inter_400Regular', fontSize: 14 },
-  sendButton: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  composer: { borderWidth: 1, borderRadius: 19, padding: 6, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
+  composerInput: { flex: 1, minHeight: 42, maxHeight: 90, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 10, textAlignVertical: 'top', fontFamily: 'Inter_400Regular', fontSize: 14 },
+  sendButton: { width: 40, height: 40, borderRadius: 14, marginBottom: 2, alignItems: 'center', justifyContent: 'center' },
   localNote: { textAlign: 'center', fontFamily: 'Inter_400Regular', fontSize: 9 },
 });

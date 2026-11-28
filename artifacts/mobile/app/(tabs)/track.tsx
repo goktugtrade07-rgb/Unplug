@@ -2,28 +2,33 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { AppButton, BodyText, Chip, Field, IconButton, Panel, Screen, SectionTitle } from '@/components/Primitives';
-import { useApp } from '@/context/AppContext';
+import { useApp, useTimer } from '@/context/AppContext';
 import { useColors } from '@/hooks/useColors';
-import { dayLabel, dateKey, formatClock, formatDuration, lastSevenDays } from '@/lib/dates';
+import { dayLabel, formatClock, formatDuration, shiftDateKey } from '@/lib/dates';
 import { USAGE_CATEGORIES } from '@/types/app';
 
 export default function TrackScreen() {
   const colors = useColors();
   const {
     data,
-    now,
+    todayKey,
     todayMinutes,
-    trackingSeconds,
     startTracking,
     stopTracking,
     addUsage,
     updateUsage,
     deleteUsage,
+    usageSource,
   } = useApp();
-  const today = dateKey(new Date(now));
-  const days = useMemo(() => lastSevenDays(now), [now]);
+  const { trackingSeconds } = useTimer();
+  const today = todayKey;
+  const days = useMemo(
+    () => Array.from({ length: 7 }, (_, index) => shiftDateKey(today, index - 6)),
+    [today],
+  );
   const [selectedDate, setSelectedDate] = useState(today);
   const [minutesInput, setMinutesInput] = useState('');
+  const [secondsInput, setSecondsInput] = useState('');
   const [unit, setUnit] = useState<'min' | 'hr'>('min');
   const [category, setCategory] = useState<string>(USAGE_CATEGORIES[0]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -36,13 +41,18 @@ export default function TrackScreen() {
     [data.entries, selectedDate],
   );
   const selectedTotal = useMemo(
-    () => selectedEntries.reduce((sum, entry) => sum + entry.minutes, 0),
+    () =>
+      selectedEntries.reduce(
+        (sum, entry) => sum + (entry.durationSeconds ?? entry.minutes * 60),
+        0,
+      ) / 60,
     [selectedEntries],
   );
 
   function beginEdit(entry: (typeof data.entries)[number]) {
     setEditingId(entry.id);
     setMinutesInput(String(entry.minutes));
+    setSecondsInput(String((entry.durationSeconds ?? entry.minutes * 60) % 60));
     setUnit('min');
     setCategory(entry.category);
     setError('');
@@ -50,18 +60,30 @@ export default function TrackScreen() {
 
   function saveEntry() {
     const entered = Number(minutesInput);
-    const minutes = Math.round(unit === 'hr' ? entered * 60 : entered);
-    if (!Number.isFinite(entered) || entered <= 0 || minutes <= 0 || minutes > 1440) {
+    const extraSeconds = Number(secondsInput || 0);
+    const fromMinutes = unit === 'hr' ? entered * 3600 : entered * 60;
+    const totalSeconds = Math.round(fromMinutes + extraSeconds);
+    if (
+      !Number.isFinite(fromMinutes) ||
+      !Number.isFinite(extraSeconds) ||
+      entered < 0 ||
+      extraSeconds < 0 ||
+      extraSeconds > 59 ||
+      totalSeconds <= 0 ||
+      totalSeconds > 86_400
+    ) {
       setError('Enter a time greater than zero and no more than 24 hours.');
       return;
     }
+    const minutes = Math.floor(totalSeconds / 60);
     if (editingId) {
-      updateUsage(editingId, { minutes, category });
+      updateUsage(editingId, { minutes, category, durationSeconds: totalSeconds });
       setEditingId(null);
     } else {
-      addUsage(selectedDate, minutes, category);
+      addUsage(selectedDate, minutes, category, totalSeconds);
     }
     setMinutesInput('');
+    setSecondsInput('');
     setError('');
   }
 
@@ -83,7 +105,11 @@ export default function TrackScreen() {
         <View style={styles.liveTop}>
           <View style={{ gap: 4 }}>
             <Text style={[styles.overline, { color: colors.mutedForeground }]}>
-              {data.tracking ? 'SESSION IN PROGRESS' : 'LIVE SESSION TIMER'}
+              {data.tracking
+                ? 'SESSION IN PROGRESS'
+                : usageSource === 'auto'
+                  ? 'AUTOMATIC TRACKING'
+                  : 'LIVE SESSION TIMER'}
             </Text>
             <Text style={[styles.liveNumber, { color: colors.foreground }]}>
               {data.tracking ? formatClock(trackingSeconds) : formatDuration(todayMinutes)}
@@ -136,6 +162,7 @@ export default function TrackScreen() {
               setSelectedDate(day);
               setEditingId(null);
               setMinutesInput('');
+              setSecondsInput('');
             }}
             testID={`select-day-${day}`}
           />
@@ -181,7 +208,9 @@ export default function TrackScreen() {
                   </Text>
                 </View>
                 <Text style={[styles.entryMinutes, { color: colors.foreground }]}>
-                  {formatDuration(entry.minutes)}
+                  {entry.durationSeconds
+                    ? formatClock(entry.durationSeconds)
+                    : formatDuration(entry.minutes)}
                 </Text>
                 <IconButton icon="edit-2" label={`Edit ${entry.category} entry`} onPress={() => beginEdit(entry)} />
                 <IconButton
@@ -193,6 +222,7 @@ export default function TrackScreen() {
                     if (editingId === entry.id) {
                       setEditingId(null);
                       setMinutesInput('');
+                      setSecondsInput('');
                     }
                   }}
                 />
@@ -220,6 +250,20 @@ export default function TrackScreen() {
             <Chip label="Hours" selected={unit === 'hr'} onPress={() => setUnit('hr')} />
           </View>
         </View>
+        <View style={styles.secondsRow}>
+          <Field
+            label="Seconds"
+            value={secondsInput}
+            onChangeText={(value) => {
+              setSecondsInput(value);
+              setError('');
+            }}
+            keyboardType="number-pad"
+            placeholder="0"
+            maxLength={2}
+            testID="usage-seconds"
+          />
+        </View>
         <View style={styles.chips}>
           {USAGE_CATEGORIES.map((item) => (
             <Chip key={item} label={item} selected={category === item} onPress={() => setCategory(item)} />
@@ -237,6 +281,7 @@ export default function TrackScreen() {
               onPress={() => {
                 setEditingId(null);
                 setMinutesInput('');
+                setSecondsInput('');
                 setError('');
               }}
               style={{ flex: 1 }}
@@ -277,6 +322,7 @@ const styles = StyleSheet.create({
   entryCategory: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   entryMinutes: { fontFamily: 'Inter_600SemiBold', fontSize: 12, marginRight: 3 },
   inputTop: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  secondsRow: { width: '48%' },
   unitChoices: { flexDirection: 'row', gap: 6, paddingBottom: 1 },
   error: { fontFamily: 'Inter_500Medium', fontSize: 12 },
   actionRow: { flexDirection: 'row', gap: 9 },

@@ -24,6 +24,11 @@ export default function SettingsScreen() {
     updateProfile,
     updateNotificationSettings,
     requestNotifications,
+    autoUsageSupported,
+    usageAccessGranted,
+    setAutoUsageEnabled,
+    refreshUsageAccess,
+    openUsageAccessSettings: openUsageAccess,
   } = useApp();
   const [goal, setGoal] = useState(String(data.profile?.goalMinutes ?? 180));
   const [focusGoal, setFocusGoal] = useState(String(data.profile?.focusGoal ?? 2));
@@ -238,7 +243,7 @@ export default function SettingsScreen() {
             Allow alerts
           </Text>
           <BodyText>
-            When allowed, a system alert accompanies an in-app reminder after a logged-time threshold. Background push alerts and automatic phone-usage reading are not configured.
+            When allowed, a system alert accompanies an in-app reminder after a logged-time threshold. Automatic screen-time reading is configured separately below.
           </BodyText>
         </View>
         <AppButton
@@ -277,12 +282,84 @@ export default function SettingsScreen() {
         ) : null}
       </Panel>
 
+      {autoUsageSupported ? (
+        <>
+          <SectionTitle title="Automatic screen time" />
+          <Panel style={styles.permissionPanel}>
+            <View style={[styles.permissionIcon, { backgroundColor: colors.accent }]}>
+              <Feather name="activity" size={17} color={colors.primary} />
+            </View>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={[styles.panelTitle, { color: colors.foreground }]}>
+                Measure real usage on Android
+              </Text>
+              <BodyText>
+                UNPLUG asks Android for your daily screen time so you do not have
+                to type it in. Android calls this “Usage access”. The data stays
+                on this device and is never sent to the AI coach.
+              </BodyText>
+              <Text
+                style={[
+                  styles.permissionMessage,
+                  { color: usageAccessGranted ? colors.primary : colors.destructive },
+                ]}
+              >
+                {usageAccessGranted ? 'Usage access granted' : 'Usage access not granted'}
+              </Text>
+            </View>
+            <AppButton
+              label={data.autoUsageEnabled ? 'On' : 'Off'}
+              icon={data.autoUsageEnabled ? 'check' : 'square'}
+              secondary={!data.autoUsageEnabled}
+              onPress={() => setAutoUsageEnabled(!data.autoUsageEnabled)}
+              style={styles.permissionButton}
+              testID="toggle-auto-usage"
+            />
+            {!usageAccessGranted ? (
+              <AppButton
+                label="Open usage access"
+                icon="external-link"
+                secondary
+                onPress={openUsageAccess}
+                style={styles.permissionButton}
+                testID="open-usage-access"
+              />
+            ) : null}
+            <AppButton
+              label="Recheck permission"
+              icon="refresh-cw"
+              secondary
+              onPress={() => void refreshUsageAccess()}
+              style={styles.permissionButton}
+              testID="recheck-usage-access"
+            />
+            {!data.autoUsageEnabled || !usageAccessGranted ? (
+              <BodyText>
+                Manual logging in Track keeps working. Nothing is measured
+                automatically until you grant access and turn this on.
+              </BodyText>
+            ) : null}
+          </Panel>
+        </>
+      ) : (
+        Platform.OS === 'android' ? (
+          <Panel>
+            <BodyText>
+              Automatic measurement requires a development build with the
+              native module. Expo Go cannot read Android usage statistics.
+            </BodyText>
+          </Panel>
+        ) : null
+      )}
+
       <SectionTitle title="Your data" />
       <Panel style={styles.privacyPanel}>
         <Feather name="lock" size={17} color={colors.primary} />
         <View style={{ flex: 1, gap: 7 }}>
           <BodyText>
-            Your profile, logs, focus history, and coach chat are saved locally on this device. There is no account, paid service, or automatic operating-system usage tracking.
+            Your profile, logs, focus history, coach chat, and automatic usage
+            data are saved locally on this device. There is no account or paid
+            service. App-level usage history is never sent to the AI coach.
           </BodyText>
           {storageError ? (
             <Text style={[styles.permissionMessage, { color: colors.destructive }]}>

@@ -17,6 +17,7 @@ export interface UsageEntry {
   minutes: number;
   category: string;
   createdAt: number;
+  durationSeconds?: number;
 }
 
 export interface TrackingSession {
@@ -28,6 +29,7 @@ export interface FocusSession {
   id: string;
   date: string;
   durationMinutes: number;
+  durationSeconds?: number;
   completedAt: number;
 }
 
@@ -44,6 +46,13 @@ export interface CoachNotification {
   message: string;
   createdAt: number;
   date: string;
+}
+
+export interface AutoUsageDay {
+  date: string;
+  totalMinutes: number;
+  apps: Record<string, number>;
+  updatedAt: number;
 }
 
 export interface NotificationSettings {
@@ -73,6 +82,8 @@ export interface AppData {
   notificationSettings: NotificationSettings;
   focusDurationSeconds: number;
   timer: FocusTimer;
+  autoUsageEnabled: boolean;
+  autoUsage: Record<string, AutoUsageDay>;
 }
 
 export const USAGE_CATEGORIES = [
